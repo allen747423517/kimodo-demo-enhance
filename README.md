@@ -19,6 +19,7 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 | 生成好的片段想调顺序，只能删了重加 | 片段工具条：上移 / 下移 / 在后面插入 / 删除，可设定新片段时长 |
 | Maya / MotionBuilder 不吃 BVH | 零依赖的二进制 FBX 7.4 导出（纯 `struct` + `zlib`，不装 Autodesk SDK） |
 | 多段生成时某段没有关键帧，直接抛 `RuntimeError: cannot reshape tensor of 0 elements` | 空约束在所有写入路径上被安全跳过 |
+| 界面只有中英两套，日/俄用户只能硬看英文 | 「可视化」里加语言下拉，中 / 英 / 日 / 俄四套完整界面 |
 
 ## 界面预览
 
@@ -30,23 +31,39 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 
 左：项目存档面板（保存 / 打开 / 删除 / 自动恢复 / 新建空白项目）· 中：新建前先自动备份 · 右：片段排序工具条与「新片段时长」
 
+四语界面（语言下拉都在「可视化」标签页最上方）：
+
+<p>
+<img src="docs/lang-switch-zh.png" width="240" alt="中文界面">
+<img src="docs/lang-switch-ja.png" width="240" alt="日文界面">
+<img src="docs/lang-switch-ru.png" width="240" alt="俄文界面">
+</p>
+
+中文 / 日本語 / Русский。英文界面与上游一致，不再截图。
+
 ## 改动清单
 
-相对上游 `main` 分支的逐行统计：
+相对上游 `main` 分支：
 
-| 文件 | 类型 | 上游行数 | 本仓库行数 | 新增 | 删除 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| `kimodo/demo/ui.py` | 修改 | 3,255 | 4,005 | +821 | −71 |
-| `kimodo/demo/app.py` | 修改 | 690 | 710 | +22 | −2 |
-| `kimodo/demo/config.py` | 修改 | 163 | 163 | +11 | −11 |
-| `kimodo/motion_rep/conditioning.py` | 修改 | 103 | 112 | +9 | −0 |
-| `kimodo/exports/__init__.py` | 修改 | 65 | 69 | +5 | −1 |
-| `kimodo/demo/project_store.py` | 新增 | — | 16,090 B | — | — |
-| `kimodo/demo/pose_library.py` | 新增 | — | 44,926 B | — | — |
-| `kimodo/demo/pose_library_panel.py` | 新增 | — | 2,027 B | — | — |
-| `kimodo/exports/fbx.py` | 新增 | — | 29,307 B | — | — |
+| 文件 | 类型 | 行数 | 说明 |
+| --- | --- | ---: | --- |
+| `kimodo/demo/ui.py` | 重写 | 22 | 语言调度器，按 `lang.json` 载入下面四份之一 |
+| `kimodo/demo/ui_zh.py` | 新增 | 4,025 | 中文界面 = 上游 3,255 行 + 本仓库增强 + 语言下拉 |
+| `kimodo/demo/ui_en.py` | 新增 | 4,025 | 英文界面，同构 |
+| `kimodo/demo/ui_ja.py` | 新增 | 4,025 | 日文界面 |
+| `kimodo/demo/ui_ru.py` | 新增 | 4,025 | 俄文界面 |
+| `kimodo/demo/_lang.py` | 新增 | 68 | 读写 `lang.json`，决定加载哪份界面 |
+| `kimodo/demo/_docs.py` | 新增 | 370 | Quick Start 与「说明」页的四语文案 |
+| `kimodo/demo/config.py` | 修改 | 73 | 只留配置；说明文案改由 `_docs.py` 按语言提供 |
+| `kimodo/demo/app.py` | 修改 | 710 | 四个挂载点（恢复 / 落盘 / tick / 约束） |
+| `kimodo/demo/project_store.py` | 新增 | 452 | 项目存档底座 |
+| `kimodo/demo/pose_library.py` | 新增 | 1,020 | 动作库运行时 |
+| `kimodo/demo/pose_library_panel.py` | 新增 | 44 | 动作库面板 |
+| `kimodo/motion_rep/conditioning.py` | 修改 | 112 | 空约束修复 |
+| `kimodo/exports/__init__.py` | 修改 | 69 | 注册 FBX 导出 |
+| `kimodo/exports/fbx.py` | 新增 | 698 | 二进制 FBX 7.4 写出器 |
 
-合计约 **+870 / −85 行**，新增 4 个文件、约 92 KB。
+界面文案的完整翻译覆盖 `ui.py` 里 144 条中文（含拼接片段与 f-string 内的静态部分）。日/俄两版的**控件名、按钮、提示、错误 toast 全部本地化**；`Model FPS`、`Playback Speed`、`Camera FOV` 这类上游原本就是英文的技术参数名保持英文。
 
 ### 各文件改了什么
 
@@ -58,9 +75,11 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 4. 主循环每帧调 `pose_library.tick()` 和 `project_store.tick()`（各自 `try/except` 包住，出错不影响生成）
 5. `_model_constraints_lst` 里把「锁定区间外」的一次性约束挂到本次生成，用完即清
 
-**`demo/ui.py`** — 主体改动都在这里：项目面板、片段工具条、动作库入口、局部重算控件。
+**`demo/ui.py`** — 从 3,255 行的界面实现变成 22 行调度器：读 `lang.json`，`from .ui_<lang> import *`。四份实现互不依赖，改一种语言不影响另外三种。
 
-**`demo/config.py`** — 只改 Quick Start 面板的小标题为中文（相机操作 / 播放控制 / 提示词 / 生成动作 / 约束控制…），逻辑未动。
+**`demo/ui_zh.py` / `ui_en.py` / `ui_ja.py` / `ui_ru.py`** — 各自完整的界面实现，四个标签页、项目面板、片段工具条、动作库入口、局部重算控件都齐全，只在「可视化」标签页顶部多一个语言下拉。
+
+**`demo/config.py`** — 只保留配置常量。原来写死的中文说明文档移到 `_docs.py`，按语言取。
 
 **`motion_rep/conditioning.py`** — 空约束修复。三处提前返回：
 
@@ -78,11 +97,29 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 
 **`demo/pose_library_panel.py`** — 动作库面板。
 
+## 界面语言怎么切
+
+「可视化」标签页最上方有一个 **Language** 下拉，选完立刻写入 `lang.json`，**重启 Kimodo 生效**（界面在启动时按语言一次性搭好，不支持运行中热切换）。
+
+`lang.json` 放在 Kimodo 根目录（和 `projects/` 同级），内容就一行：
+
+```json
+{
+  "lang": "zh"
+}
+```
+
+`lang` 可取 `zh` / `en` / `ja` / `ru`，写错或文件缺失都按 `zh` 处理。想换位置就设环境变量 `KIMODO_LANG_FILE` 指向别的路径（比如多份包共用一份语言设置）。
+
 ## 两个 `.bak` 文件是干什么的
 
 `demo/ui_zh.py.bak` 和 `demo/ui_en.py.bak` 是配套启动器的**语言母本**：启动器切换中英文时，会用对应的 `.bak` 覆盖 `ui.py`。
 
-如果你不用那个启动器、直接跑 `python -m kimodo.demo`，这两个文件可以忽略。但只要启动器在，就必须和 `ui.py` **成组同步**，否则一重启界面就退回旧版。
+现在这两份 `.bak` 和 `ui.py` 内容相同，都是那个 22 行的调度器——所以启动器无论拷哪一份过来，行为都一样，真正决定界面语言的是 `lang.json`。这样旧启动器（它只会拷 `.bak`）不用改也能配合四语。
+
+`config_zh.py.bak` / `config_en.py.bak` 同理，现在都与 `config.py` 一致。
+
+如果你不用那个启动器、直接跑 `python -m kimodo.demo`，这些 `.bak` 可以忽略。但只要启动器在，就必须和 `ui.py` **成组同步**，否则一重启界面就退回旧版。
 
 ## 安装
 
@@ -91,6 +128,8 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 1. 备份目标机上的同名文件。
 2. 把 `kimodo/` 下的三个目录按原路径覆盖到 Kimodo 根目录下。
 3. 重启 Kimodo。
+
+首次启动会在 Kimodo 根目录生成 `lang.json`（默认 `zh`）。想换语言，去「可视化」标签页顶部的 **Language** 下拉选，或者直接改这个文件。
 
 `deploy/` 下有两个脚本可以代劳（会先按时间戳备份）：
 
@@ -108,6 +147,7 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 | --- | --- | --- |
 | `KIMODO_PROJECTS_DIR` | 项目存档根目录 | `<Kimodo 根>/projects` |
 | `KIMODO_POSE_LIBRARY` | 动作库根目录 | `~/Kimodo/libraries` |
+| `KIMODO_LANG_FILE` | 界面语言状态文件 | `<Kimodo 根>/lang.json` |
 
 改这两个变量可以把测试数据、动作库和你自己的项目隔离开。第一次使用动作库时，建议先设 `KIMODO_POSE_LIBRARY` 指向你打算存放 `.pose` 的目录，否则会落到用户主目录下的 `Kimodo/libraries`。
 
@@ -117,6 +157,9 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 - 片段的中间块无法直接拖右边缘改时长，只有最后一块可以；中间块靠「在后面插入」+ 删除重建。
 - 生成是**整段一次性**的：`generation.generate()` 一次算完整条动作，没有分段独立生成再拼接的接口。所以调完片段顺序，动作必须重新生成才会跟着变。
 - 打点帧号超出当前动作长度时，关键帧照打，姿势不会立即替换（重新生成后生效）。这是刻意的：早期版本为了让替换"看起来成功"而悄悄改了帧号，反而让打点位置乱跳。
+- 界面语言**不能在运行中热切换**，选完要重启 Kimodo。原因是界面在启动时一次性搭好，四个标签页和几十个回调都绑在当时的语言上，热切换得整体重建并重新挂事件，收益不大、风险不低。
+- 日/俄两版的「说明」标签页里，**章节标题是日文/俄文，正文步骤仍是英文**。正文里的按钮名（`Enter Editing Mode`、`Clear All Constraints`）本来就印在界面上，保留英文反而对得上号。
+- 「动作库」标签页内部（`pose_library_panel.py` 与 `pose_library.py` 内嵌的 HTML）仍是中文，没有跟着四语切换。它是独立的小面板，工作量另算。
 
 ## 许可与归属
 
