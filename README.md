@@ -237,6 +237,8 @@ Kimodo离线包\
 
 ### 三块自检
 
+![启动器界面：Python 依赖与必需模型全绿，状态为「未启动」，右下角启动按钮可用](docs/launcher-main.png)
+
 | 区块 | 检查什么 | 不通过会怎样 |
 | --- | --- | --- |
 | Python 依赖 | 用 venv 的 python 逐个 import：torch / transformers / huggingface_hub / viser / numpy / scipy | 启动按钮保持灰色 |
