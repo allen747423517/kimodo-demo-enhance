@@ -33,6 +33,11 @@ python/
 *.bak_v*
 *.bak_pose_lib_*
 
+# 启动器打包产物（双击 launcher/打包启动器.bat 会生成）
+dist/
+build/
+*.spec
+
 # 编辑器 / 系统
 .vscode/
 .idea/

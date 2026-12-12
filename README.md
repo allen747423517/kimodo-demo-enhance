@@ -70,6 +70,8 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 | `kimodo/exports/__init__.py` | 修改 | 69 | 注册 FBX 导出 |
 | `kimodo/exports/fbx.py` | 新增 | 698 | 二进制 FBX 7.4 写出器 |
 
+另外 `launcher/` 是新增目录，不属于 `kimodo/` 的改动，是离线包用的图形启动器，见[本地启动器](#本地启动器可选)。
+
 界面文案的完整翻译覆盖 `ui.py` 里 144 条中文（含拼接片段与 f-string 内的静态部分）。日/俄两版的**控件名、按钮、提示、错误 toast 全部本地化**；`Model FPS`、`Playback Speed`、`Camera FOV` 这类上游原本就是英文的技术参数名保持英文。
 
 ### 各文件改了什么
@@ -201,6 +203,92 @@ libraries/
 部署.py --kimodo-root "D:\Kimodo\kimodo" --dry-run   # 先看会改哪些文件
 部署.py --kimodo-root "D:\Kimodo\kimodo"             # 真正覆盖
 ```
+
+## 本地启动器（可选）
+
+`launcher/` 是离线发行包用的图形壳，tkinter 写的，约 1000 行。
+
+**它不是独立工具。** 启动器只负责「检查环境 → 起进程 → 开浏览器」，自己不含模型和运行时。前提是它所在的目录已经是一份完整离线包：
+
+```
+Kimodo离线包\
+├─ .venv\              # 虚拟环境（启动器第一件事就是找它）
+├─ python\             # 独立 Python 运行时
+├─ models\hub\         # 模型权重，约 50 GB
+├─ kimodo\             # demo 源码
+├─ libraries\          # 动作库
+├─ launcher\           # 本目录（可选，放不放都能跑）
+├─ kimodo_launcher.py  # 源码运行方式需要
+└─ Kimodo启动器.exe     # 打包产物，放根目录
+```
+
+### 三个文件
+
+| 文件 | 用途 |
+| --- | --- |
+| `kimodo_launcher.py` | 启动器源码 |
+| `start_kimodo.bat` | 不打包，直接用 `.venv` 跑源码 |
+| `打包启动器.bat` | 用 PyInstaller 生成 `Kimodo启动器.exe` |
+
+把 `launcher` 文件夹放进离线包根目录，然后任选一种启动：
+
+- 双击 `launcher\start_kimodo.bat`（需要有 `.venv`）
+- 双击根目录的 `Kimodo启动器.exe`
+
+### 三块自检
+
+| 区块 | 检查什么 | 不通过会怎样 |
+| --- | --- | --- |
+| Python 依赖 | 用 venv 的 python 逐个 import：torch / transformers / huggingface_hub / viser / numpy / scipy | 启动按钮保持灰色 |
+| 系统依赖 | Node.js ≥ 20（只影响前端构建） | 标黄警告，不影响启动 |
+| 必需模型 | 5 个 HF 缓存目录存在，且体积达到下限 | 启动按钮保持灰色 |
+
+**启动按钮什么时候能点**：Python 依赖全绿 **且** 5 个必需模型全绿。任一不满足，按钮就是灰的——这是刻意设的硬门槛，不是 bug。
+
+模型检查路径是 `~/.cache/huggingface/hub/models--<org>--<name>`，体积低于标称值的 90% 判为「不完整」。
+
+### 按钮
+
+| 按钮 | 行为 |
+| --- | --- |
+| 启动 Kimodo | 起 `.venv\Scripts\kimodo_demo.exe`，环境里带 `TEXT_ENCODER_DEVICE=cpu`、`HF_HUB_OFFLINE=1`，输出写根目录 `kimodo_log.txt` |
+| 停止服务 | 按镜像名清 `kimodo_demo.exe`，再按包目录前缀清理残留进程 |
+| 刷新检测 | 重跑三块自检 |
+| 检查模型更新 | 联网比对远端 sha，要 HF token（读 `~/.cache/huggingface/token`） |
+| 一键安装缺失项 | 缺什么装什么 |
+| 文件夹快捷入口 | 根目录 / 自定义节点 / 输入内容 / 输出动作 |
+
+路径由 `sys.executable`（打包后）或 `__file__`（源码运行）推导，启动器内部没有写死盘符。但包里有几处不是它管的，见下一节。
+
+### 打包 exe
+
+```bat
+launcher\打包启动器.bat
+```
+
+产出 `dist\Kimodo启动器.exe`（约 11.8 MB），拷到包根目录即可。脚本优先用 `.venv\Scripts\python.exe`，没有就退回系统 `python`；PyInstaller 缺失时会直接告诉你该装什么。
+
+`dist/`、`build/`、`*.spec` 都在 `.gitignore` 里——exe 属于现打包的产物，不放版本库。
+
+### 移动离线包之后要改哪四处
+
+启动器能跟着目录走，但离线包里**有四处存的是绝对路径**，整体移动后会失效。典型症状：启动按钮变灰、批处理一闪而过、控制台报 `No Python at ...`。
+
+| 位置 | 改什么 |
+| --- | --- |
+| `.venv\pyvenv.cfg` | `home`、`executable`、`command` 三行换成新路径 |
+| `.venv\Scripts\*.exe` | 每个 console-script exe 开头带 `#!<python路径>`，改成新路径；`python.exe` / `pythonw.exe` 除外，它们是真解释器 |
+| `.venv\Lib\site-packages\kimodo_portable.pth` | 换成新包根下的 `kimodo` 目录 |
+| `~\.cache\huggingface\hub\models--*` | 若是指向 `models\hub` 的目录联接，要重指到新路径 |
+
+第四项最容易漏：联接本身不占空间，`Get-ChildItem` 也照样列得出来，但目标一断，启动器就判「模型未下载」。查法：
+
+```powershell
+Get-ChildItem "$env:USERPROFILE\.cache\huggingface\hub" -Force |
+  Select-Object Name, LinkType, Target
+```
+
+`LinkType` 是 `Junction` 且 `Target` 指向已不存在的目录，就是断了。修复是 `cmd /c mklink /J <链接路径> <新目标>`——先删旧链接，再建新链接。
 
 ## 环境变量
 
