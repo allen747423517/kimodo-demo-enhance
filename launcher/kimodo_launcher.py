@@ -8,6 +8,7 @@ import os
 import sys
 import json
 import socket
+import shutil
 import subprocess
 import threading
 import urllib.request
@@ -358,6 +359,62 @@ def open_folder(path: Path):
     os.startfile(str(path))
 
 
+# ---------- 计算设备探测 ----------
+def query_gpu_info():
+    """查询 NVIDIA 显卡名称与显存（走 nvidia-smi，约 0.1 秒）。无卡或查询失败返回 None。"""
+    candidates = []
+    which = shutil.which("nvidia-smi")
+    if which:
+        candidates.append(which)
+    candidates.append(r"C:\Windows\System32\nvidia-smi.exe")
+
+    flags = 0x08000000 if os.name == "nt" else 0
+    for exe in candidates:
+        if not exe or not os.path.exists(exe):
+            continue
+        try:
+            out = subprocess.check_output(
+                [exe, "--query-gpu=name,memory.total,memory.used",
+                 "--format=csv,noheader,nounits"],
+                timeout=5, stderr=subprocess.DEVNULL, creationflags=flags,
+            )
+        except Exception:
+            continue
+        lines = out.decode("utf-8", "ignore").strip().splitlines()
+        if not lines:
+            continue
+        parts = [p.strip() for p in lines[0].split(",")]
+        if len(parts) < 3:
+            continue
+        try:
+            return {
+                "name": parts[0],
+                "total_mb": int(float(parts[1])),
+                "used_mb": int(float(parts[2])),
+            }
+        except ValueError:
+            continue
+    return None
+
+
+def read_device_from_log() -> str:
+    """从 kimodo_log.txt 解析 'Using device: xxx'。返回 'cuda' / 'cpu' / ''（尚未写入）。"""
+    log_path = PROJECT_DIR / "kimodo_log.txt"
+    if not log_path.exists():
+        return ""
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+            for idx, line in enumerate(f):
+                if idx > 300:      # 该行在日志开头，读太多没意义
+                    break
+                if "Using device:" in line:
+                    dev = line.split("Using device:", 1)[1].strip()
+                    return "cuda" if dev.lower().startswith("cuda") else "cpu"
+    except Exception:
+        pass
+    return ""
+
+
 # ============ 启动器 GUI ============
 class KimodoLauncher:
     def __init__(self, root):
@@ -377,11 +434,17 @@ class KimodoLauncher:
         self.online_checked = False
         self.net_reachable = None
 
+        self._device_poll_job = None
+        self._last_gpu_info = None
+
         self._build_ui()
         self._refresh_all_status()
 
         # 启动后后台联网检查模型版本（不阻塞界面）
         threading.Thread(target=self._check_updates_online, daemon=True).start()
+
+        # 计算设备显示：先立即刷一次，之后每 15 秒轮询显存
+        self.root.after(200, self._poll_device_once)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
 
@@ -477,6 +540,11 @@ class KimodoLauncher:
         self.status_label = ttk.Label(status_frame, text="⚪ 未启动", font=("Microsoft YaHei", 11, "bold"), foreground="gray")
         self.status_label.pack()
 
+        self.device_label = ttk.Label(
+            status_frame, text="🖥️ 计算设备：检测中…",
+            font=("Microsoft YaHei", 9), foreground="gray")
+        self.device_label.pack(pady=(4, 0))
+
         # ===== 选项区 =====
         options_frame = ttk.LabelFrame(self.root, text="⚙️ 启动选项", padding=5)
         options_frame.pack(fill=tk.X, padx=15, pady=3)
@@ -513,6 +581,62 @@ class KimodoLauncher:
                          command=lambda m=model: self._on_model_action(m))
         btn.pack(side=tk.RIGHT, padx=2)
         self.model_rows[model["repo_id"]] = {"model": model, "lbl": lbl, "btn": btn}
+
+    # ---------- 计算设备显示 ----------
+    def _poll_device_once(self):
+        """刷新一次计算设备显示，然后每 15 秒自动再刷。"""
+        try:
+            self._last_gpu_info = query_gpu_info()
+            self._render_device(self._last_gpu_info)
+        except Exception:
+            pass
+
+        if self._device_poll_job:
+            try:
+                self.root.after_cancel(self._device_poll_job)
+            except Exception:
+                pass
+        try:
+            self._device_poll_job = self.root.after(15000, self._poll_device_once)
+        except Exception:
+            self._device_poll_job = None
+
+    def _render_device(self, info):
+        """按「硬件信息 + 日志里的实际设备」渲染一行状态。"""
+        if not hasattr(self, "device_label"):
+            return
+
+        dev = read_device_from_log() if self.is_running else ""
+
+        if info:
+            name = info["name"]
+            total = info["total_mb"] / 1024.0
+            free = max(info["total_mb"] - info["used_mb"], 0) / 1024.0
+            if dev == "cuda":
+                text = f"🖥️ 计算设备：GPU (cuda:0) · {name} · 显存 {free:.1f}/{total:.1f} GB 可用"
+                color = "green"
+            elif dev == "cpu":
+                text = f"🖥️ 计算设备：CPU ⚠️ 未启用显卡（已检测到 {name}，检查 torch 是否为 CUDA 版）"
+                color = "red"
+            else:
+                if free >= 1.5:
+                    text = f"🖥️ 显卡：{name} · 显存 {free:.1f}/{total:.1f} GB 可用"
+                    color = "green"
+                else:
+                    text = f"🖥️ 显卡：{name} · 显存仅剩 {free:.1f}/{total:.1f} GB（偏紧，建议关掉占显存的程序）"
+                    color = "orange"
+        else:
+            if dev == "cuda":
+                text = "🖥️ 计算设备：GPU (cuda:0)"
+                color = "green"
+            elif dev == "cpu":
+                text = "🖥️ 计算设备：CPU（未检测到 NVIDIA 显卡）"
+                color = "orange"
+            else:
+                text = "🖥️ 计算设备：未检测到 NVIDIA 显卡"
+                color = "gray"
+
+        self.device_label.config(text=text, foreground=color)
 
     # ---------- 状态刷新 ----------
     def _refresh_all_status(self):
@@ -941,6 +1065,9 @@ class KimodoLauncher:
         self.progress_bar.config(value=100)
         self.progress_label.config(text=f"✅ Kimodo 已启动，访问地址: {KIMODO_URL}")
 
+        # 端口已通说明日志里已写入 Using device，此时确认实际计算设备
+        self._poll_device_once()
+
         if messagebox.askyesno("启动成功", f"Kimodo 已启动！\n\n访问地址: {KIMODO_URL}\n\n是否现在打开浏览器？"):
             webbrowser.open(KIMODO_URL)
 
@@ -988,8 +1115,15 @@ class KimodoLauncher:
             self.status_label.config(text="⚪ 已停止", foreground="gray")
             self.progress_label.config(text="✅ 已停止 Kimodo 服务器（所有相关进程）")
             self._refresh_all_status()
+            self._poll_device_once()
 
     def _on_closing(self):
+        if self._device_poll_job:
+            try:
+                self.root.after_cancel(self._device_poll_job)
+            except Exception:
+                pass
+            self._device_poll_job = None
         if self.is_running:
             if messagebox.askyesno("确认退出", "Kimodo 正在运行中，确定要退出并停止服务器吗？"):
                 self._stop_kimodo()

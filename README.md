@@ -237,7 +237,7 @@ Kimodo离线包\
 
 ### 三块自检
 
-![启动器界面：Python 依赖与必需模型全绿，状态为「未启动」，右下角启动按钮可用](docs/launcher-main.png)
+![启动器界面：Python 依赖与必需模型全绿，状态为「未启动」，状态下方显示显卡型号与显存余量，右下角启动按钮可用](docs/launcher-main.png)
 
 | 区块 | 检查什么 | 不通过会怎样 |
 | --- | --- | --- |
@@ -248,6 +248,26 @@ Kimodo离线包\
 **启动按钮什么时候能点**：Python 依赖全绿 **且** 5 个必需模型全绿。任一不满足，按钮就是灰的——这是刻意设的硬门槛，不是 bug。
 
 模型检查路径是 `~/.cache/huggingface/hub/models--<org>--<name>`，体积低于标称值的 90% 判为「不完整」。
+
+### 计算设备状态
+
+状态行下面多了一行灰色小字，告诉你这台机器现在是不是在用显卡：
+
+- **未启动时**：调 `nvidia-smi` 读显卡型号和「已用 / 总量」。空闲显存低于 1.5 GB 时标橙，并提示先关掉占显存的程序。SOMA 模型本身约 1.5 GB，低于这个数就容易 OOM。
+- **运行中**：读根目录 `kimodo_log.txt` 开头的 `Using device:`，显示 `cuda:0` 或 `cpu`。如果是 `cpu` 会标橙——说明 torch 是纯 CPU 版，或者驱动/CUDA 不可用，速度会差十几倍。
+- **没有 NVIDIA 卡**：显示「未检测到 NVIDIA 显卡」，不影响启动。
+- 每 15 秒刷一次，启动后才读日志，所以点「启动 Kimodo」后会从显卡信息切换到实际设备。
+
+这一行是**只读**的，不能切换。设备由 PyTorch 自己判断：`torch.cuda.is_available()` 为真就走 GPU，否则回落 CPU。
+
+想把 CPU 换成 GPU，只需把 torch 换成 CUDA 版，启动器一行都不用改：
+
+```bat
+.venv\Scripts\python.exe -m pip install --no-deps --force-reinstall ^
+  torch torchvision --index-url https://download.pytorch.org/whl/cu126
+```
+
+Turing 架构（RTX 20 系、GTX 16 系）只能用 cu126，别装 cu130——CUDA 13 已弃用 sm_75。装完 `PyTorch` 那行会显示 `2.14.1+cu126`，下一步启动就会看到 `cuda:0`。国内直连 `download.pytorch.org` 约 100 KB/s，2.6 GB 要下几小时，建议先到阿里云 `mirrors.aliyun.com/pytorch-wheels/cu126/` 下 whl 再本地装。
 
 ### 按钮
 
