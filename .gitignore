@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 运行产物
+*.npz
+*.npy
+*.fbx
+*.bvh
+*.glb
+*.gltf
+*.log
+*.mp4
+*.png
+*.jpg
+!docs/*.png
+
+# 项目存档 / 模型权重 / 虚拟环境（体积大，且各自有独立许可）
+projects/
+_autosave/
+models/
+.venv/
+venv/
+deps/
+python/
+
+# 部署脚本生成的时间戳备份
+*.bak_升级前_*
+*.bak_v*
+*.bak_pose_lib_*
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 注意：demo/ui_zh.py.bak 与 demo/ui_en.py.bak 是启动器的语言母本，
+# 属于仓库内容，不要加到忽略规则里。
