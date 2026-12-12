@@ -149,7 +149,15 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 | `KIMODO_POSE_LIBRARY` | 动作库根目录 | `~/Kimodo/libraries` |
 | `KIMODO_LANG_FILE` | 界面语言状态文件 | `<Kimodo 根>/lang.json` |
 
-改这两个变量可以把测试数据、动作库和你自己的项目隔离开。第一次使用动作库时，建议先设 `KIMODO_POSE_LIBRARY` 指向你打算存放 `.pose` 的目录，否则会落到用户主目录下的 `Kimodo/libraries`。
+改这几个变量可以把测试数据、动作库和你自己的项目隔离开。第一次使用动作库时，建议先设 `KIMODO_POSE_LIBRARY` 指向你打算存放 `.pose` 的目录，否则会落到用户主目录下的 `Kimodo/libraries`。
+
+**换机器部署时最容易漏的一步**：`libraries/` 里的 `.pose` 是独立数据，不在仓库里，也不在 `deploy/` 的覆盖清单里。只部署代码的话，那台机器的动作库是空的——界面一切正常、不报错，就是没动作。要带走动作，把整个 `libraries` 文件夹拷过去并让 `KIMODO_POSE_LIBRARY` 指过去：
+
+```bat
+setx KIMODO_POSE_LIBRARY "D:\Kimodo\libraries"
+```
+
+`LIB_ROOT` 在模块导入时求值一次，所以改完环境变量**必须重启 Kimodo**；用启动器的话，先设变量再双击启动器。详细步骤见仓库根的 `安装说明.txt`。
 
 ## 已知限制
 
