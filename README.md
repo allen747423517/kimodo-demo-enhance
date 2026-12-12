@@ -107,8 +107,9 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 | 变量 | 作用 | 默认 |
 | --- | --- | --- |
 | `KIMODO_PROJECTS_DIR` | 项目存档根目录 | `<Kimodo 根>/projects` |
+| `KIMODO_POSE_LIBRARY` | 动作库根目录 | `~/Kimodo/libraries` |
 
-改这个变量可以把测试数据和你自己的项目隔离开。
+改这两个变量可以把测试数据、动作库和你自己的项目隔离开。第一次使用动作库时，建议先设 `KIMODO_POSE_LIBRARY` 指向你打算存放 `.pose` 的目录，否则会落到用户主目录下的 `Kimodo/libraries`。
 
 ## 已知限制
 

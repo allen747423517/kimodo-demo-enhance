@@ -27,7 +27,20 @@ from pathlib import Path
 import numpy as np
 
 FORMAT_VERSION = "1.0.0"
-LIB_ROOT = Path(os.environ.get("KIMODO_POSE_LIBRARY") or r"E:\Ruanjian\Kimodo\libraries")
+def _resolve_library_root() -> Path:
+    """动作库根目录。
+
+    优先读环境变量 ``KIMODO_POSE_LIBRARY``；没设时回退到用户目录下的
+    ``~/Kimodo/libraries``。不把某台机器的盘符路径写死在代码里，
+    换机器或公开分发时都能有个合理默认值。
+    """
+    env = os.environ.get("KIMODO_POSE_LIBRARY")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / "Kimodo" / "libraries"
+
+
+LIB_ROOT = _resolve_library_root()
 TRASH_DIRNAME = "_trash"
 LOG_NAME = "_library.log"
 CATEGORY_SEP = "/"
