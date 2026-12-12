@@ -98,6 +98,16 @@ def main() -> int:
     pkg, how = resolve_package(Path(args.kimodo_root))
     print(f"目标 Kimodo 包目录：{pkg}   （识别方式：{how}）")
 
+    # 防呆：目标就是补丁自带的那份源码时，复制会变成"自己拷自己"，结果 0 改动却报成功。
+    if pkg.resolve() == SRC_PKG.resolve():
+        raise SystemExit(
+            "\n错误：--kimodo-root 指到了补丁自带的 kimodo 目录上，源和目标是同一份，"
+            "这样跑等于什么也没做。\n"
+            "请把 --kimodo-root 指向真正要升级的那份 Kimodo 根目录"
+            "（例如 D:\\Kimodo，或解压出来的 Kimodo离线包 那一层）。\n"
+            "提示：补丁包不要解压进 Kimodo 根目录里面，放在外面的任意位置都可以。"
+        )
+
     missing = [m for m in REQUIRED_MARKERS if not (pkg / m).is_file()]
     if missing:
         print(f"警告：目标目录缺少这些文件 {missing}，可能不是完整的 Kimodo 包。")

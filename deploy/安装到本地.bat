@@ -3,6 +3,11 @@ chcp 65001 >nul
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+echo ============================================================
+echo   Kimodo demo 增强补丁 - 部署
+echo ============================================================
+echo.
+
 rem ── 找一个能用的 Python ───────────────────────────────────────────
 set "PY="
 where python >nul 2>nul
@@ -14,24 +19,37 @@ if not defined PY if exist "..\..\..\python\python.exe" set "PY=..\..\..\python\
 if not defined PY (
   echo [错误] 没找到 Python。
   echo.
-  echo 解决办法二选一：
-  echo   1. 把本文件夹放到 Kimodo 根目录下，再双击这个 bat（会自动用 ..\python\python.exe）
-  echo   2. 手动在命令行运行：
-  echo        python 部署.py --kimodo-root "你的 Kimodo 根目录"
+  echo 请手动在命令行运行：
+  echo     python 部署.py --kimodo-root "你的 Kimodo 根目录"
   echo.
   pause
   exit /b 1
 )
 
-rem ── 目标 Kimodo 根目录：默认是本文件夹的上一级 ───────────────────────
+rem ── 目标 Kimodo 根目录 ─────────────────────────────────────────────
+rem 无参数时提示输入/拖入；本补丁包不能放在 Kimodo 根目录里面。
 if "%~1"=="" (
-  set "ROOT=%CD%\.."
+  echo 请把「另一台电脑上 Kimodo 的根目录」拖到本窗口，然后回车。
+  echo （就是包含 kimodo 和 python 两个文件夹的那一层，例如 D:\Kimodo）
+  echo.
+  set "ROOT="
+  set /p "ROOT=路径: "
 ) else (
   set "ROOT=%~1"
 )
 
+rem 拖进来的路径会带一对英文双引号，去掉
+if defined ROOT set "ROOT=%ROOT:"=%"
+
+if not defined ROOT (
+  echo.
+  echo 没有输入路径，已退出，没有改动任何文件。
+  pause
+  exit /b 1
+)
+
+echo.
 echo ============================================================
-echo   Kimodo demo 增强补丁 - 部署
 echo   目标根目录: %ROOT%
 echo   使用 Python: %PY%
 echo ============================================================
@@ -62,4 +80,5 @@ if /i not "%GO%"=="Y" (
 echo.
 "%PY%" "部署.py" --kimodo-root "%ROOT%"
 echo.
+echo 部署结束。请重启 Kimodo，打开页面看「可视化」标签里有没有「界面语言」。
 pause
