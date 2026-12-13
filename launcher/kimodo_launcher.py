@@ -59,21 +59,304 @@ HF_API_BASE = "https://huggingface.co/api/models"
 NET_TIMEOUT = 6
 
 
+# ============ 界面语言 ============
+# 与 Kimodo 网页界面共用包根的 lang.json：网页端四语，启动器只有中/英两套界面。
+# 选日/俄时启动器回落英文，网页仍按所选语言显示。
+LANG_FILE = PROJECT_DIR / "lang.json"
+SUPPORTED_LANGS = ("zh", "en", "ja", "ru")
+LANG_DISPLAY = {"zh": "中文", "en": "English", "ja": "日本語", "ru": "Русский"}
+
+_LANG = "zh"
+
+
+def read_lang() -> str:
+    """读 lang.json，非法或读不到时回落中文。"""
+    try:
+        data = json.loads(LANG_FILE.read_text(encoding="utf-8"))
+        code = str(data.get("lang", "zh")).strip().lower()
+        return code if code in SUPPORTED_LANGS else "zh"
+    except Exception:
+        return "zh"
+
+
+def save_lang(code: str) -> str:
+    """写 lang.json，返回实际写入的语言代码。"""
+    code = code if code in SUPPORTED_LANGS else "zh"
+    try:
+        LANG_FILE.write_text(
+            json.dumps({"lang": code}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+    return code
+
+
+def launcher_lang() -> str:
+    """启动器自身界面语言：只有 zh / en，日俄回落 en。"""
+    return "zh" if read_lang() == "zh" else "en"
+
+
+def T(key: str, **kw) -> str:
+    """按当前界面语言取文案，缺失 key 时回退中文。"""
+    table = TEXTS.get(_LANG) or TEXTS["zh"]
+    s = table.get(key)
+    if s is None:
+        s = TEXTS["zh"].get(key, key)
+    return s.format(**kw) if kw else s
+
+
+def dep_name(dep: dict) -> str:
+    """依赖/模型显示名：英文界面取 name_en。"""
+    if _LANG == "en":
+        return dep.get("name_en") or dep.get("name", "")
+    return dep.get("name", "")
+
+
+TEXTS = {
+    "zh": {
+        "app_title": "Kimodo 一键启动器",
+        "hero_title": "🚀 Kimodo 一键启动器",
+        "hero_sub": "NVIDIA Spatial Intelligence Lab · 文本生成3D动作",
+        "sec_folder": "📁 文件夹快捷入口",
+        "btn_root": "根目录",
+        "btn_custom": "自定义节点",
+        "btn_input": "输入内容",
+        "btn_output": "输出动作",
+        "sec_python": "📦 Python 依赖",
+        "sec_system": "⚙️ 系统依赖",
+        "sec_required": "🧠 必需模型（启动前需就绪）",
+        "sec_optional": "📚 官方其他模型（可选，手动下载）",
+        "checking": "⏳ 检查中...",
+        "ready": "就绪",
+        "status_idle": "⚪ 未启动",
+        "status_loading": "🟡 正在加载模型...",
+        "status_running": "🟢 运行中",
+        "status_failed": "🔴 启动失败",
+        "status_stopped": "⚪ 已停止",
+        "device_checking": "🖥️ 计算设备：检测中…",
+        "sec_options": "⚙️ 启动选项",
+        "label_lang": "界面语言：",
+        "hint_lang_fallback": "启动器暂无{lang}界面，以英文显示；网页界面仍为{lang}。",
+        "name_ja": "日文",
+        "name_ru": "俄文",
+        "btn_refresh": "🔄 刷新检测",
+        "btn_checkupd": "🔍 检查模型更新",
+        "btn_install": "📥 一键安装缺失项",
+        "btn_stop": "⏹️ 停止服务",
+        "btn_start": "▶️ 启动 Kimodo",
+        "btn_starting": "⏳ 启动中...",
+        "btn_running": "✅ 运行中",
+
+        "dev_gpu": "🖥️ 计算设备：GPU (cuda:0) · {name} · 显存 {free:.1f}/{total:.1f} GB 可用",
+        "dev_cpu_warn": "🖥️ 计算设备：CPU ⚠️ 未启用显卡（已检测到 {name}，检查 torch 是否为 CUDA 版）",
+        "dev_gpu_free": "🖥️ 显卡：{name} · 显存 {free:.1f}/{total:.1f} GB 可用",
+        "dev_gpu_tight": "🖥️ 显卡：{name} · 显存仅剩 {free:.1f}/{total:.1f} GB（偏紧，建议关掉占显存的程序）",
+        "dev_gpu_nocard": "🖥️ 计算设备：GPU (cuda:0)",
+        "dev_cpu_nocard": "🖥️ 计算设备：CPU（未检测到 NVIDIA 显卡）",
+        "dev_none": "🖥️ 计算设备：未检测到 NVIDIA 显卡",
+
+        "st_not_installed": "未安装",
+        "st_installed": "已安装 ({v})",
+        "st_installed_bare": "已安装",
+        "st_not_downloaded": "未下载",
+        "st_incomplete": "不完整 ({n} MB)",
+        "st_ready": "已就绪 ({n} MB)",
+
+        "dep_ok": "✅ {name}: {msg}",
+        "dep_warn": "⚠️ {name}: {msg}",
+        "dep_sys_warn": "⚠️ {name}: {msg}（不影响启动）",
+        "dep_missing": "❌ {name}: {msg}",
+        "all_ok_warn": "✅ 核心环境已就绪，可以启动！（有警告项）",
+        "all_ok": "✅ 所有环境已就绪，可以启动！",
+        "all_missing": "❌ 核心依赖缺失，请点击「一键安装缺失项」",
+
+        "mdl_missing": "❌ {name}: 未下载",
+        "mdl_incomplete": "⚠️ {name}: {msg}",
+        "mdl_checking": "✅ {name}: {msg}（检查更新中…）",
+        "mdl_offline": "✅ {name}: {msg}（离线，未核对版本）",
+        "mdl_latest": "✅ {name}: {msg} · 已是最新",
+        "mdl_update": "🔄 {name}: 有新版本可更新",
+        "act_download": "📥 下载",
+        "act_fill": "📥 补全",
+        "act_update": "🔄 更新",
+        "act_offline": "⚠ 离线",
+        "act_latest": "✓ 最新",
+        "act_ellipsis": "…",
+
+        "upd_checking": "🔍 正在联网检查模型版本...",
+        "upd_unreachable": "⚠ 无法连接 Hugging Face（请开启代理后点「检查模型更新」），已按本地状态显示",
+        "upd_done": "✅ 模型版本检查完成，可更新的模型已标注「更新」按钮",
+
+        "dlg_tip": "提示",
+        "dlg_busy_download": "正在下载其他模型，请稍候...",
+        "dlg_busy_install": "正在安装中，请稍候...",
+        "dlg_busy_lang": "正在下载或安装中，暂时不能切换界面语言。",
+        "dlg_ready": "所有环境都已就绪！",
+        "dlg_confirm_dl_title": "确认下载",
+        "dlg_confirm_dl_body": "即将下载模型：\n{repo}\n\n需要联网（建议开启代理），模型较大可能耗时较长。是否继续？",
+        "dlg_confirm_fill_title": "确认补全",
+        "dlg_confirm_fill_body": "即将补全模型：\n{repo}\n\n需要联网（建议开启代理），模型较大可能耗时较长。是否继续？",
+        "dlg_confirm_upd_title": "确认更新",
+        "dlg_confirm_upd_body": "即将更新模型：\n{repo}\n\n需要联网（建议开启代理），模型较大可能耗时较长。是否继续？",
+        "prog_downloading": "⏳ 正在下载: {repo}...",
+        "prog_filling": "⏳ 正在补全: {repo}...",
+        "prog_updating": "⏳ 正在更新: {repo}...",
+        "act_downloading": "⏳ 下载中",
+        "dlg_done_title": "完成",
+        "dlg_model_done": "模型 {repo} 处理完成！",
+        "dlg_install_title": "确认安装",
+        "dlg_install_body": "即将安装以下缺失项：\n\n{names}\n\n需要联网下载，可能需要较长时间。是否继续？",
+        "prog_installing": "正在安装 ({i}/{n}): {name}",
+        "dlg_install_done": "安装完成！",
+
+        "dlg_already_running": "Kimodo 已经在运行中！",
+        "dlg_start_failed_title": "启动失败",
+        "dlg_start_failed_body": "启动失败：\n{err}",
+        "prog_loading": "⏳ 正在加载模型，请等待 1-3 分钟...",
+        "prog_started": "✅ Kimodo 已启动，访问地址: {url}",
+        "prog_failed": "❌ Kimodo 启动失败，服务器未就绪",
+        "dlg_started_title": "启动成功",
+        "dlg_started_body": "Kimodo 已启动！\n\n访问地址: {url}\n\n是否现在打开浏览器？",
+        "dlg_crash_err": "\n\n错误信息: {err}",
+        "dlg_crash_body": "Kimodo 服务器未能正常启动！{detail}\n\n请检查后重试。",
+        "dlg_stop_title": "确认停止",
+        "dlg_stop_body": "确定要停止 Kimodo 服务器吗？\n（会关闭所有相关进程）",
+        "prog_stopped": "✅ 已停止 Kimodo 服务器（所有相关进程）",
+        "dlg_quit_title": "确认退出",
+        "dlg_quit_body": "Kimodo 正在运行中，确定要退出并停止服务器吗？",
+    },
+    "en": {
+        "app_title": "Kimodo Launcher",
+        "hero_title": "🚀 Kimodo Launcher",
+        "hero_sub": "NVIDIA Spatial Intelligence Lab · text-to-3D motion",
+        "sec_folder": "📁 Quick Folders",
+        "btn_root": "Root",
+        "btn_custom": "Custom Nodes",
+        "btn_input": "Input",
+        "btn_output": "Output",
+        "sec_python": "📦 Python Dependencies",
+        "sec_system": "⚙️ System Dependencies",
+        "sec_required": "🧠 Required Models (must be ready)",
+        "sec_optional": "📚 Optional Official Models (manual download)",
+        "checking": "⏳ Checking...",
+        "ready": "Ready",
+        "status_idle": "⚪ Not running",
+        "status_loading": "🟡 Loading models...",
+        "status_running": "🟢 Running",
+        "status_failed": "🔴 Launch failed",
+        "status_stopped": "⚪ Stopped",
+        "device_checking": "🖥️ Compute device: detecting…",
+        "sec_options": "⚙️ Launch Options",
+        "label_lang": "Interface language: ",
+        "hint_lang_fallback": "The launcher has no {lang} interface yet and will use English. The web interface will still use {lang}.",
+        "name_ja": "Japanese",
+        "name_ru": "Russian",
+        "btn_refresh": "🔄 Re-check",
+        "btn_checkupd": "🔍 Check Model Updates",
+        "btn_install": "📥 Install Missing",
+        "btn_stop": "⏹️ Stop Server",
+        "btn_start": "▶️ Start Kimodo",
+        "btn_starting": "⏳ Starting...",
+        "btn_running": "✅ Running",
+
+        "dev_gpu": "🖥️ Device: GPU (cuda:0) · {name} · VRAM {free:.1f}/{total:.1f} GB free",
+        "dev_cpu_warn": "🖥️ Device: CPU ⚠️ GPU not used ({name} found — check that torch is a CUDA build)",
+        "dev_gpu_free": "🖥️ GPU: {name} · VRAM {free:.1f}/{total:.1f} GB free",
+        "dev_gpu_tight": "🖥️ GPU: {name} · only {free:.1f}/{total:.1f} GB free (tight — close VRAM-heavy apps)",
+        "dev_gpu_nocard": "🖥️ Device: GPU (cuda:0)",
+        "dev_cpu_nocard": "🖥️ Device: CPU (no NVIDIA GPU found)",
+        "dev_none": "🖥️ Device: no NVIDIA GPU found",
+
+        "st_not_installed": "not installed",
+        "st_installed": "installed ({v})",
+        "st_installed_bare": "installed",
+        "st_not_downloaded": "not downloaded",
+        "st_incomplete": "incomplete ({n} MB)",
+        "st_ready": "ready ({n} MB)",
+
+        "dep_ok": "✅ {name}: {msg}",
+        "dep_warn": "⚠️ {name}: {msg}",
+        "dep_sys_warn": "⚠️ {name}: {msg} (does not block launch)",
+        "dep_missing": "❌ {name}: {msg}",
+        "all_ok_warn": "✅ Core environment ready — you can launch (with warnings)",
+        "all_ok": "✅ All checks passed — you can launch!",
+        "all_missing": "❌ Core dependencies missing — click \"Install Missing\"",
+
+        "mdl_missing": "❌ {name}: not downloaded",
+        "mdl_incomplete": "⚠️ {name}: {msg}",
+        "mdl_checking": "✅ {name}: {msg} (checking update…)",
+        "mdl_offline": "✅ {name}: {msg} (offline, version unverified)",
+        "mdl_latest": "✅ {name}: {msg} · latest",
+        "mdl_update": "🔄 {name}: update available",
+        "act_download": "📥 Download",
+        "act_fill": "📥 Complete",
+        "act_update": "🔄 Update",
+        "act_offline": "⚠ Offline",
+        "act_latest": "✓ Latest",
+        "act_ellipsis": "…",
+
+        "upd_checking": "🔍 Checking model versions online...",
+        "upd_unreachable": "⚠ Cannot reach Hugging Face (enable your proxy, then click \"Check Model Updates\"). Showing local state.",
+        "upd_done": "✅ Version check finished. Updatable models show an Update button.",
+
+        "dlg_tip": "Notice",
+        "dlg_busy_download": "Another model is downloading, please wait...",
+        "dlg_busy_install": "Installation in progress, please wait...",
+        "dlg_busy_lang": "Cannot switch language while downloading or installing.",
+        "dlg_ready": "Everything is ready!",
+        "dlg_confirm_dl_title": "Confirm download",
+        "dlg_confirm_dl_body": "About to download:\n{repo}\n\nRequires internet (a proxy is recommended). Large models can take a long time. Continue?",
+        "dlg_confirm_fill_title": "Confirm completion",
+        "dlg_confirm_fill_body": "About to complete:\n{repo}\n\nRequires internet (a proxy is recommended). Large models can take a long time. Continue?",
+        "dlg_confirm_upd_title": "Confirm update",
+        "dlg_confirm_upd_body": "About to update:\n{repo}\n\nRequires internet (a proxy is recommended). Large models can take a long time. Continue?",
+        "prog_downloading": "⏳ Downloading: {repo}...",
+        "prog_filling": "⏳ Completing: {repo}...",
+        "prog_updating": "⏳ Updating: {repo}...",
+        "act_downloading": "⏳ Downloading",
+        "dlg_done_title": "Done",
+        "dlg_model_done": "Model {repo} is ready!",
+        "dlg_install_title": "Confirm install",
+        "dlg_install_body": "About to install the following:\n\n{names}\n\nThis needs internet and may take a while. Continue?",
+        "prog_installing": "Installing ({i}/{n}): {name}",
+        "dlg_install_done": "Installation complete!",
+
+        "dlg_already_running": "Kimodo is already running!",
+        "dlg_start_failed_title": "Launch failed",
+        "dlg_start_failed_body": "Failed to launch:\n{err}",
+        "prog_loading": "⏳ Loading models, please wait 1-3 minutes...",
+        "prog_started": "✅ Kimodo started — {url}",
+        "prog_failed": "❌ Kimodo failed to start — server not ready",
+        "dlg_started_title": "Started",
+        "dlg_started_body": "Kimodo is running!\n\nAddress: {url}\n\nOpen it in your browser now?",
+        "dlg_crash_err": "\n\nError: {err}",
+        "dlg_crash_body": "The Kimodo server did not start properly!{detail}\n\nPlease check and try again.",
+        "dlg_stop_title": "Confirm stop",
+        "dlg_stop_body": "Stop the Kimodo server?\n(All related processes will be closed)",
+        "prog_stopped": "✅ Kimodo server stopped (all related processes)",
+        "dlg_quit_title": "Confirm exit",
+        "dlg_quit_body": "Kimodo is running. Exit and stop the server?",
+    },
+}
+
+
 # ============ 环境检测项定义 ============
 # Python 依赖包检测
 PYTHON_DEPS = [
-    {"name": "PyTorch (深度学习框架)", "package": "torch", "min_version": "2.0"},
-    {"name": "Transformers (模型加载)", "package": "transformers", "min_version": "4.40"},
-    {"name": "Hugging Face Hub (模型下载)", "package": "huggingface_hub", "min_version": "0.20"},
-    {"name": "Viser (3D界面框架)", "package": "viser", "min_version": "1.0"},
-    {"name": "NumPy (数值计算)", "package": "numpy", "min_version": "1.24"},
-    {"name": "SciPy (科学计算)", "package": "scipy", "min_version": "1.10"},
+    {"name": "PyTorch (深度学习框架)", "name_en": "PyTorch (deep learning)", "package": "torch", "min_version": "2.0"},
+    {"name": "Transformers (模型加载)", "name_en": "Transformers (model loading)", "package": "transformers", "min_version": "4.40"},
+    {"name": "Hugging Face Hub (模型下载)", "name_en": "Hugging Face Hub (model download)", "package": "huggingface_hub", "min_version": "0.20"},
+    {"name": "Viser (3D界面框架)", "name_en": "Viser (3D UI framework)", "package": "viser", "min_version": "1.0"},
+    {"name": "NumPy (数值计算)", "name_en": "NumPy (numerics)", "package": "numpy", "min_version": "1.24"},
+    {"name": "SciPy (科学计算)", "name_en": "SciPy (scientific computing)", "package": "scipy", "min_version": "1.10"},
 ]
 
 # 系统依赖检测
 SYSTEM_DEPS = [
     {
         "name": "Node.js (前端构建)",
+        "name_en": "Node.js (frontend build)",
         "command": "node",
         "min_version": "20.0",
         # 常见的 Node.js 安装路径
@@ -97,26 +380,31 @@ def cache_dir_for(repo_id: str) -> Path:
 REQUIRED_MODELS = [
     {
         "name": "Kimodo 主模型 (运动扩散模型)",
+        "name_en": "Kimodo main (SOMA-RP v1.2)",
         "repo_id": "nvidia/Kimodo-SOMA-RP-v1.2",
         "min_size_mb": 1000,
     },
     {
         "name": "Llama-3-8B-Instruct (文本编码器基础)",
+        "name_en": "Llama-3-8B-Instruct (encoder)",
         "repo_id": "meta-llama/Meta-Llama-3-8B-Instruct",
         "min_size_mb": 15000,
     },
     {
         "name": "LLM2Vec 文本编码器 (基座)",
+        "name_en": "LLM2Vec encoder (base)",
         "repo_id": "McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp",
         "min_size_mb": 50,
     },
     {
         "name": "LLM2Vec 文本编码器 (Supervised 微调)",
+        "name_en": "LLM2Vec encoder (supervised)",
         "repo_id": "McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised",
         "min_size_mb": 50,
     },
     {
         "name": "CLIP 视觉编码器",
+        "name_en": "CLIP ViT-B/32 (vision)",
         "repo_id": "timm/vit_base_patch32_clip_224.openai",
         "min_size_mb": 500,
     },
@@ -126,41 +414,49 @@ REQUIRED_MODELS = [
 OPTIONAL_MODELS = [
     {
         "name": "Kimodo SMPLX-RP v1 (22关节人体)",
+        "name_en": "SMPLX-RP v1 (22-joint)",
         "repo_id": "nvidia/Kimodo-SMPLX-RP-v1",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo G1-RP v1 (34关节机器人)",
+        "name_en": "G1-RP v1 (34-joint robot)",
         "repo_id": "nvidia/Kimodo-G1-RP-v1",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo G1-SEED v1 (34关节机器人/SEED)",
+        "name_en": "G1-SEED v1 (robot / SEED)",
         "repo_id": "nvidia/Kimodo-G1-SEED-v1",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo SOMA-SEED v1 (SEED 数据集)",
+        "name_en": "SOMA-SEED v1 (dataset)",
         "repo_id": "nvidia/Kimodo-SOMA-SEED-v1",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo SOMA-RP v1 (旧版)",
+        "name_en": "SOMA-RP v1 (legacy)",
         "repo_id": "nvidia/Kimodo-SOMA-RP-v1",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo ArdyRep v1.2 (ARDY 兼容表示)",
+        "name_en": "SOMA-RP ArdyRep v1.2",
         "repo_id": "nvidia/Kimodo-SOMA-RP-ArdyRep-v1.2",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo SOMA-RP v1.1 (旧版)",
+        "name_en": "SOMA-RP v1.1 (legacy)",
         "repo_id": "nvidia/Kimodo-SOMA-RP-v1.1",
         "min_size_mb": 1000,
     },
     {
         "name": "Kimodo SOMA-SEED v1.1 (SEED 数据集)",
+        "name_en": "SOMA-SEED v1.1 (dataset)",
         "repo_id": "nvidia/Kimodo-SOMA-SEED-v1.1",
         "min_size_mb": 1000,
     },
@@ -193,7 +489,7 @@ def check_python_dep(dep: dict) -> dict:
             break
 
     if not found:
-        return {"status": "missing", "message": "未安装"}
+        return {"status": "missing", "message": T("st_not_installed")}
 
     try:
         dist_info = list(site_packages.glob(f"{package}*.dist-info"))
@@ -204,11 +500,11 @@ def check_python_dep(dep: dict) -> dict:
                     for line in f:
                         if line.startswith("Version:"):
                             version = line.split(":", 1)[1].strip()
-                            return {"status": "ready", "message": f"已安装 ({version})"}
+                            return {"status": "ready", "message": T("st_installed", v=version)}
     except:
         pass
 
-    return {"status": "ready", "message": "已安装"}
+    return {"status": "ready", "message": T("st_installed_bare")}
 
 
 def check_system_dep(dep: dict) -> dict:
@@ -226,7 +522,7 @@ def check_system_dep(dep: dict) -> dict:
             )
             if result.returncode == 0:
                 version = result.stdout.strip()
-                return {"status": "ready", "message": f"已安装 ({version})"}
+                return {"status": "ready", "message": T("st_installed", v=version)}
         except:
             pass
 
@@ -243,11 +539,11 @@ def check_system_dep(dep: dict) -> dict:
                 )
                 if result.returncode == 0:
                     version = result.stdout.strip()
-                    return {"status": "ready", "message": f"已安装 ({version})"}
+                    return {"status": "ready", "message": T("st_installed", v=version)}
             except:
                 pass
 
-    return {"status": "missing", "message": "未安装"}
+    return {"status": "missing", "message": T("st_not_installed")}
 
 
 def get_local_commits(cache_dir: Path) -> list:
@@ -264,13 +560,13 @@ def check_model_local(model: dict) -> dict:
     """仅按本地文件检查模型状态（不联网）。"""
     cache_dir = cache_dir_for(model["repo_id"])
     if not cache_dir.exists():
-        return {"status": "missing", "message": "未下载", "cache_dir": cache_dir}
+        return {"status": "missing", "message": T("st_not_downloaded"), "cache_dir": cache_dir}
 
     size_mb = get_dir_size(cache_dir)
     if size_mb < model["min_size_mb"] * 0.9:
-        return {"status": "incomplete", "message": f"不完整 ({size_mb:.0f} MB)", "cache_dir": cache_dir}
+        return {"status": "incomplete", "message": T("st_incomplete", n=f"{size_mb:.0f}"), "cache_dir": cache_dir}
 
-    return {"status": "ready", "message": f"已就绪 ({size_mb:.0f} MB)", "cache_dir": cache_dir}
+    return {"status": "ready", "message": T("st_ready", n=f"{size_mb:.0f}"), "cache_dir": cache_dir}
 
 
 def read_hf_token() -> str:
@@ -418,8 +714,11 @@ def read_device_from_log() -> str:
 # ============ 启动器 GUI ============
 class KimodoLauncher:
     def __init__(self, root):
+        global _LANG
+        _LANG = launcher_lang()
+
         self.root = root
-        self.root.title("Kimodo 一键启动器")
+        self.root.title(T("app_title"))
         self.root.geometry("720x780")
         self.root.resizable(False, False)
 
@@ -438,7 +737,8 @@ class KimodoLauncher:
         self._last_gpu_info = None
 
         self._build_ui()
-        self._refresh_all_status()
+        # 检测放到主循环起来之后：模型目录动辄几十 GB，同步扫描会让窗口先卡成白屏
+        self.root.after(50, self._refresh_all_status)
 
         # 启动后后台联网检查模型版本（不阻塞界面）
         threading.Thread(target=self._check_updates_online, daemon=True).start()
@@ -453,22 +753,22 @@ class KimodoLauncher:
         # 标题
         title_frame = ttk.Frame(self.root, padding=12)
         title_frame.pack(fill=tk.X)
-        ttk.Label(title_frame, text="🚀 Kimodo 一键启动器", font=("Microsoft YaHei", 16, "bold")).pack()
-        ttk.Label(title_frame, text="NVIDIA Spatial Intelligence Lab · 文本生成3D动作", font=("Microsoft YaHei", 9)).pack()
+        ttk.Label(title_frame, text=T("hero_title"), font=("Microsoft YaHei", 16, "bold")).pack()
+        ttk.Label(title_frame, text=T("hero_sub"), font=("Microsoft YaHei", 9)).pack()
 
         ttk.Separator(self.root, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=15, pady=5)
 
         # ===== 文件夹导航区 =====
-        folder_frame = ttk.LabelFrame(self.root, text="📁 文件夹快捷入口", padding=8)
+        folder_frame = ttk.LabelFrame(self.root, text=T("sec_folder"), padding=8)
         folder_frame.pack(fill=tk.X, padx=15, pady=3)
 
         folder_btn_frame = ttk.Frame(folder_frame)
         folder_btn_frame.pack(fill=tk.X)
 
-        ttk.Button(folder_btn_frame, text="根目录", command=lambda: open_folder(PROJECT_DIR)).pack(side=tk.LEFT, padx=2)
-        ttk.Button(folder_btn_frame, text="自定义节点", command=lambda: open_folder(CUSTOM_NODES_DIR)).pack(side=tk.LEFT, padx=2)
-        ttk.Button(folder_btn_frame, text="输入内容", command=lambda: open_folder(INPUT_DIR)).pack(side=tk.LEFT, padx=2)
-        ttk.Button(folder_btn_frame, text="输出动作", command=lambda: open_folder(OUTPUT_DIR)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(folder_btn_frame, text=T("btn_root"), command=lambda: open_folder(PROJECT_DIR)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(folder_btn_frame, text=T("btn_custom"), command=lambda: open_folder(CUSTOM_NODES_DIR)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(folder_btn_frame, text=T("btn_input"), command=lambda: open_folder(INPUT_DIR)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(folder_btn_frame, text=T("btn_output"), command=lambda: open_folder(OUTPUT_DIR)).pack(side=tk.LEFT, padx=2)
 
         # ===== 滚动区域：所有依赖检测列表 =====
         canvas_frame = ttk.Frame(self.root, padding=5)
@@ -489,35 +789,35 @@ class KimodoLauncher:
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
         # Python 依赖区
-        py_frame = ttk.LabelFrame(scroll_frame, text="📦 Python 依赖", padding=8)
+        py_frame = ttk.LabelFrame(scroll_frame, text=T("sec_python"), padding=8)
         py_frame.pack(fill=tk.X, pady=3)
 
         for dep in PYTHON_DEPS:
             row = ttk.Frame(py_frame)
             row.pack(fill=tk.X, pady=1)
-            lbl = ttk.Label(row, text="⏳ 检查中...", font=("Microsoft YaHei", 9), width=55)
+            lbl = ttk.Label(row, text=T("checking"), font=("Microsoft YaHei", 9), width=62)
             lbl.pack(side=tk.LEFT)
             self.dep_labels.append(("python", dep, lbl))
 
         # 系统依赖区
-        sys_frame = ttk.LabelFrame(scroll_frame, text="⚙️ 系统依赖", padding=8)
+        sys_frame = ttk.LabelFrame(scroll_frame, text=T("sec_system"), padding=8)
         sys_frame.pack(fill=tk.X, pady=3)
 
         for dep in SYSTEM_DEPS:
             row = ttk.Frame(sys_frame)
             row.pack(fill=tk.X, pady=1)
-            lbl = ttk.Label(row, text="⏳ 检查中...", font=("Microsoft YaHei", 9), width=55)
+            lbl = ttk.Label(row, text=T("checking"), font=("Microsoft YaHei", 9), width=62)
             lbl.pack(side=tk.LEFT)
             self.dep_labels.append(("system", dep, lbl))
 
         # 必需模型区
-        model_frame = ttk.LabelFrame(scroll_frame, text="🧠 必需模型（启动前需就绪）", padding=8)
+        model_frame = ttk.LabelFrame(scroll_frame, text=T("sec_required"), padding=8)
         model_frame.pack(fill=tk.X, pady=3)
         for model in REQUIRED_MODELS:
             self._build_model_row(model_frame, model)
 
         # 可选模型区
-        opt_frame = ttk.LabelFrame(scroll_frame, text="📚 官方其他模型（可选，手动下载）", padding=8)
+        opt_frame = ttk.LabelFrame(scroll_frame, text=T("sec_optional"), padding=8)
         opt_frame.pack(fill=tk.X, pady=3)
         for model in OPTIONAL_MODELS:
             self._build_model_row(opt_frame, model)
@@ -530,57 +830,114 @@ class KimodoLauncher:
         self.progress_bar = ttk.Progressbar(progress_frame, variable=self.progress_var, maximum=100)
         self.progress_bar.pack(fill=tk.X)
 
-        self.progress_label = ttk.Label(progress_frame, text="就绪", font=("Microsoft YaHei", 9))
+        self.progress_label = ttk.Label(progress_frame, text=T("ready"), font=("Microsoft YaHei", 9))
         self.progress_label.pack(pady=2)
 
         # ===== 状态显示 =====
         status_frame = ttk.Frame(self.root, padding=5)
         status_frame.pack(fill=tk.X, padx=15)
 
-        self.status_label = ttk.Label(status_frame, text="⚪ 未启动", font=("Microsoft YaHei", 11, "bold"), foreground="gray")
+        self.status_label = ttk.Label(status_frame, text=T("status_idle"), font=("Microsoft YaHei", 11, "bold"), foreground="gray")
         self.status_label.pack()
 
         self.device_label = ttk.Label(
-            status_frame, text="🖥️ 计算设备：检测中…",
+            status_frame, text=T("device_checking"),
             font=("Microsoft YaHei", 9), foreground="gray")
         self.device_label.pack(pady=(4, 0))
 
-        # ===== 选项区 =====
-        options_frame = ttk.LabelFrame(self.root, text="⚙️ 启动选项", padding=5)
+        # ===== 选项区：界面语言（与网页 lang.json 共用）=====
+        options_frame = ttk.LabelFrame(self.root, text=T("sec_options"), padding=5)
         options_frame.pack(fill=tk.X, padx=15, pady=3)
 
-        self.chinese_var = tk.BooleanVar(value=True)
-        chinese_check = ttk.Checkbutton(options_frame, text="🌐 启用汉化界面（中文）", variable=self.chinese_var)
-        chinese_check.pack(side=tk.LEFT, padx=5)
+        ttk.Label(options_frame, text=T("label_lang"),
+                  font=("Microsoft YaHei", 9)).pack(side=tk.LEFT, padx=(5, 2))
+
+        self.lang_var = tk.StringVar(value=LANG_DISPLAY[read_lang()])
+        self.lang_combo = ttk.Combobox(
+            options_frame, textvariable=self.lang_var,
+            values=[LANG_DISPLAY[c] for c in SUPPORTED_LANGS],
+            state="readonly", width=10, font=("Microsoft YaHei", 9))
+        self.lang_combo.pack(side=tk.LEFT, padx=2)
+        self.lang_combo.bind("<<ComboboxSelected>>", self._on_lang_change)
+
+        self.lang_hint = ttk.Label(options_frame, text="", font=("Microsoft YaHei", 8), foreground="orange")
+        self.lang_hint.pack(side=tk.LEFT, padx=(8, 0))
+        self._update_lang_hint()
 
         # ===== 按钮区 =====
         btn_frame = ttk.Frame(self.root, padding=10)
         btn_frame.pack(fill=tk.X, side=tk.BOTTOM)
 
-        self.refresh_btn = ttk.Button(btn_frame, text="🔄 刷新检测", command=self._refresh_all_status)
+        self.refresh_btn = ttk.Button(btn_frame, text=T("btn_refresh"), command=self._refresh_all_status)
         self.refresh_btn.pack(side=tk.LEFT, padx=2)
 
-        self.check_update_btn = ttk.Button(btn_frame, text="🔍 检查模型更新", command=self._check_updates_online)
+        self.check_update_btn = ttk.Button(btn_frame, text=T("btn_checkupd"), command=self._check_updates_online)
         self.check_update_btn.pack(side=tk.LEFT, padx=2)
 
-        self.install_btn = ttk.Button(btn_frame, text="📥 一键安装缺失项", command=self._install_missing)
+        self.install_btn = ttk.Button(btn_frame, text=T("btn_install"), command=self._install_missing)
         self.install_btn.pack(side=tk.LEFT, padx=2)
 
-        self.stop_btn = ttk.Button(btn_frame, text="⏹️ 停止服务", command=self._stop_kimodo, state=tk.DISABLED)
+        self.stop_btn = ttk.Button(btn_frame, text=T("btn_stop"), command=self._stop_kimodo, state=tk.DISABLED)
         self.stop_btn.pack(side=tk.LEFT, padx=2)
 
-        self.start_btn = ttk.Button(btn_frame, text="▶️ 启动 Kimodo", command=self._start_kimodo, state=tk.DISABLED)
+        self.start_btn = ttk.Button(btn_frame, text=T("btn_start"), command=self._start_kimodo, state=tk.DISABLED)
         self.start_btn.pack(side=tk.RIGHT, padx=2)
 
     def _build_model_row(self, parent, model: dict):
         row = ttk.Frame(parent)
         row.pack(fill=tk.X, pady=1)
-        lbl = ttk.Label(row, text="⏳ 检查中...", font=("Microsoft YaHei", 9), width=52)
+        lbl = ttk.Label(row, text=T("checking"), font=("Microsoft YaHei", 9), width=62)
         lbl.pack(side=tk.LEFT)
-        btn = ttk.Button(row, text="…", width=10, state=tk.DISABLED,
+        btn = ttk.Button(row, text=T("act_ellipsis"), width=10, state=tk.DISABLED,
                          command=lambda m=model: self._on_model_action(m))
         btn.pack(side=tk.RIGHT, padx=2)
         self.model_rows[model["repo_id"]] = {"model": model, "lbl": lbl, "btn": btn}
+
+    # ---------- 语言切换 ----------
+    def _update_lang_hint(self):
+        """日/俄时提示启动器界面回落英文。"""
+        code = read_lang()
+        if code in ("ja", "ru"):
+            lang = T("name_ja") if code == "ja" else T("name_ru")
+            self.lang_hint.config(text=T("hint_lang_fallback", lang=lang))
+        else:
+            self.lang_hint.config(text="")
+
+    def _on_lang_change(self, event=None):
+        if self.is_installing:
+            messagebox.showinfo(T("dlg_tip"), T("dlg_busy_lang"))
+            self.lang_var.set(LANG_DISPLAY[read_lang()])
+            return
+
+        name_to_code = {v: k for k, v in LANG_DISPLAY.items()}
+        code = name_to_code.get(self.lang_var.get(), "zh")
+        if code == read_lang():
+            return
+        save_lang(code)
+        self._rebuild_ui()
+
+    def _rebuild_ui(self):
+        """切语言后整屏重建：tkinter 控件文字不能批量改，只能重建。"""
+        global _LANG
+        was_running = self.is_running
+
+        for w in self.root.winfo_children():
+            w.destroy()
+        self.dep_labels = []
+        self.model_rows = {}
+
+        _LANG = launcher_lang()
+        self.root.title(T("app_title"))
+        self._build_ui()
+        self.root.after(10, self._refresh_all_status)
+
+        if was_running:
+            self.status_label.config(text=T("status_running"), foreground="green")
+            self.start_btn.config(text=T("btn_running"), state=tk.DISABLED)
+            self.stop_btn.config(state=tk.NORMAL)
+            self.progress_label.config(text=T("prog_started", url=KIMODO_URL))
+
+        self._poll_device_once()
 
     # ---------- 计算设备显示 ----------
     def _poll_device_once(self):
@@ -613,27 +970,27 @@ class KimodoLauncher:
             total = info["total_mb"] / 1024.0
             free = max(info["total_mb"] - info["used_mb"], 0) / 1024.0
             if dev == "cuda":
-                text = f"🖥️ 计算设备：GPU (cuda:0) · {name} · 显存 {free:.1f}/{total:.1f} GB 可用"
+                text = T("dev_gpu", name=name, free=free, total=total)
                 color = "green"
             elif dev == "cpu":
-                text = f"🖥️ 计算设备：CPU ⚠️ 未启用显卡（已检测到 {name}，检查 torch 是否为 CUDA 版）"
+                text = T("dev_cpu_warn", name=name)
                 color = "red"
             else:
                 if free >= 1.5:
-                    text = f"🖥️ 显卡：{name} · 显存 {free:.1f}/{total:.1f} GB 可用"
+                    text = T("dev_gpu_free", name=name, free=free, total=total)
                     color = "green"
                 else:
-                    text = f"🖥️ 显卡：{name} · 显存仅剩 {free:.1f}/{total:.1f} GB（偏紧，建议关掉占显存的程序）"
+                    text = T("dev_gpu_tight", name=name, free=free, total=total)
                     color = "orange"
         else:
             if dev == "cuda":
-                text = "🖥️ 计算设备：GPU (cuda:0)"
+                text = T("dev_gpu_nocard")
                 color = "green"
             elif dev == "cpu":
-                text = "🖥️ 计算设备：CPU（未检测到 NVIDIA 显卡）"
+                text = T("dev_cpu_nocard")
                 color = "orange"
             else:
-                text = "🖥️ 计算设备：未检测到 NVIDIA 显卡"
+                text = T("dev_none")
                 color = "gray"
 
         self.device_label.config(text=text, foreground=color)
@@ -653,18 +1010,18 @@ class KimodoLauncher:
                 status = check_model_local(dep)
 
             if status["status"] == "ready":
-                lbl.config(text=f"✅ {dep['name']}: {status['message']}", foreground="green")
+                lbl.config(text=T("dep_ok", name=dep_name(dep), msg=status["message"]), foreground="green")
             elif status["status"] == "incomplete":
-                lbl.config(text=f"⚠️ {dep['name']}: {status['message']}", foreground="orange")
+                lbl.config(text=T("dep_warn", name=dep_name(dep), msg=status["message"]), foreground="orange")
                 has_warning = True
                 if dep_type != "system":
                     all_ready = False
             else:
                 if dep_type == "system":
-                    lbl.config(text=f"⚠️ {dep['name']}: {status['message']}（不影响启动）", foreground="orange")
+                    lbl.config(text=T("dep_sys_warn", name=dep_name(dep), msg=status["message"]), foreground="orange")
                     has_warning = True
                 else:
-                    lbl.config(text=f"❌ {dep['name']}: {status['message']}", foreground="red")
+                    lbl.config(text=T("dep_missing", name=dep_name(dep), msg=status["message"]), foreground="red")
                     all_ready = False
 
         # 模型行按本地状态渲染（联网结果回来后再覆盖按钮）
@@ -677,14 +1034,14 @@ class KimodoLauncher:
             self.start_btn.config(state=tk.NORMAL)
             if has_warning:
                 self.install_btn.config(state=tk.DISABLED)
-                self.progress_label.config(text="✅ 核心环境已就绪，可以启动！（有警告项）")
+                self.progress_label.config(text=T("all_ok_warn"))
             else:
                 self.install_btn.config(state=tk.DISABLED)
-                self.progress_label.config(text="✅ 所有环境已就绪，可以启动！")
+                self.progress_label.config(text=T("all_ok"))
         elif not self.is_running:
             self.start_btn.config(state=tk.DISABLED)
             self.install_btn.config(state=tk.NORMAL)
-            self.progress_label.config(text="❌ 核心依赖缺失，请点击「一键安装缺失项」")
+            self.progress_label.config(text=T("all_missing"))
 
     def _required_models_ready(self) -> bool:
         for model in REQUIRED_MODELS:
@@ -692,6 +1049,12 @@ class KimodoLauncher:
             if st != "ready":
                 return False
         return True
+
+    def _safe_render_model_row(self, repo_id: str):
+        """重建界面后 model_rows 会被清空，异步回调需容忍缺行。"""
+        row = self.model_rows.get(repo_id)
+        if row:
+            self._render_model_row(row)
 
     def _render_model_row(self, row: dict):
         """结合本地状态 + 已缓存的远端 sha 渲染一行模型。"""
@@ -702,31 +1065,31 @@ class KimodoLauncher:
         remote_sha = self.remote_shas.get(repo_id, "__pending__")
 
         if local["status"] == "missing":
-            lbl.config(text=f"❌ {model['name']}: 未下载", foreground="red")
-            btn.config(text="📥 下载", state=tk.NORMAL)
+            lbl.config(text=T("mdl_missing", name=dep_name(model)), foreground="red")
+            btn.config(text=T("act_download"), state=tk.NORMAL)
             return
 
         if local["status"] == "incomplete":
-            lbl.config(text=f"⚠️ {model['name']}: {local['message']}", foreground="orange")
-            btn.config(text="📥 补全", state=tk.NORMAL)
+            lbl.config(text=T("mdl_incomplete", name=dep_name(model), msg=local["message"]), foreground="orange")
+            btn.config(text=T("act_fill"), state=tk.NORMAL)
             return
 
         # 本地已就绪
         local_commits = get_local_commits(local["cache_dir"])
         if remote_sha == "__pending__":
             # 联网结果尚未回来
-            lbl.config(text=f"✅ {model['name']}: {local['message']}（检查更新中…）", foreground="green")
-            btn.config(text="…", state=tk.DISABLED)
+            lbl.config(text=T("mdl_checking", name=dep_name(model), msg=local["message"]), foreground="green")
+            btn.config(text=T("act_ellipsis"), state=tk.DISABLED)
         elif remote_sha is None:
             # 联网失败 / 不可达
-            lbl.config(text=f"✅ {model['name']}: {local['message']}（离线，未核对版本）", foreground="gray")
-            btn.config(text="⚠ 离线", state=tk.DISABLED)
+            lbl.config(text=T("mdl_offline", name=dep_name(model), msg=local["message"]), foreground="gray")
+            btn.config(text=T("act_offline"), state=tk.DISABLED)
         elif remote_sha in local_commits:
-            lbl.config(text=f"✅ {model['name']}: {local['message']} · 已是最新", foreground="green")
-            btn.config(text="✓ 最新", state=tk.DISABLED)
+            lbl.config(text=T("mdl_latest", name=dep_name(model), msg=local["message"]), foreground="green")
+            btn.config(text=T("act_latest"), state=tk.DISABLED)
         else:
-            lbl.config(text=f"🔄 {model['name']}: 有新版本可更新", foreground="orange")
-            btn.config(text="🔄 更新", state=tk.NORMAL)
+            lbl.config(text=T("mdl_update", name=dep_name(model)), foreground="orange")
+            btn.config(text=T("act_update"), state=tk.NORMAL)
 
     # ---------- 联网检查更新 ----------
     def _check_updates_online(self):
@@ -735,7 +1098,7 @@ class KimodoLauncher:
             return
         token = read_hf_token()
 
-        self.root.after(0, lambda: self.progress_label.config(text="🔍 正在联网检查模型版本..."))
+        self.root.after(0, lambda: self.progress_label.config(text=T("upd_checking")))
 
         all_models = REQUIRED_MODELS + OPTIONAL_MODELS
         probe_repo = "nvidia/Kimodo-SOMA-RP-v1.2"
@@ -750,11 +1113,11 @@ class KimodoLauncher:
                 self.remote_shas[model["repo_id"]] = None
             self.root.after(0, self._refresh_all_status)
             self.root.after(0, lambda: self.progress_label.config(
-                text="⚠ 无法连接 Hugging Face（请开启代理后点「检查模型更新」），已按本地状态显示"))
+                text=T("upd_unreachable")))
             return
 
         self.remote_shas[probe_repo] = probe_sha
-        self.root.after(0, lambda: self._render_model_row(self.model_rows[probe_repo]))
+        self.root.after(0, lambda: self._safe_render_model_row(probe_repo))
 
         # 逐个拉取其余模型的远端 sha
         for model in all_models:
@@ -762,30 +1125,30 @@ class KimodoLauncher:
                 continue
             sha = fetch_remote_sha(model["repo_id"], token)
             self.remote_shas[model["repo_id"]] = sha
-            self.root.after(0, lambda m=model: self._render_model_row(self.model_rows[m["repo_id"]]))
+            self.root.after(0, lambda m=model: self._safe_render_model_row(m["repo_id"]))
 
         self.online_checked = True
         self.root.after(0, self._refresh_all_status)
-        self.root.after(0, lambda: self.progress_label.config(text="✅ 模型版本检查完成，可更新的模型已标注「更新」按钮"))
+        self.root.after(0, lambda: self.progress_label.config(text=T("upd_done")))
 
     # ---------- 模型下载 / 更新 ----------
     def _on_model_action(self, model: dict):
         """模型行按钮点击：下载 / 补全 / 更新。"""
         if self.is_installing:
-            messagebox.showinfo("提示", "正在下载其他模型，请稍候...")
+            messagebox.showinfo(T("dlg_tip"), T("dlg_busy_download"))
             return
 
         local = check_model_local(model)
         if local["status"] == "missing":
-            action = "下载"
+            action = "download"
         elif local["status"] == "incomplete":
-            action = "补全"
+            action = "fill"
         else:
-            action = "更新"
+            action = "update"
 
         if not messagebox.askyesno(
-            f"确认{action}",
-            f"即将{action}模型：\n{model['repo_id']}\n\n需要联网（建议开启代理），模型较大可能耗时较长。是否继续？"
+            T(f"dlg_confirm_{action}_title"),
+            T(f"dlg_confirm_{action}_body", repo=model["repo_id"])
         ):
             return
 
@@ -794,7 +1157,7 @@ class KimodoLauncher:
         self.refresh_btn.config(state=tk.DISABLED)
         self.check_update_btn.config(state=tk.DISABLED)
         row = self.model_rows[model["repo_id"]]
-        row["btn"].config(state=tk.DISABLED, text="⏳ 下载中")
+        row["btn"].config(state=tk.DISABLED, text=T("act_downloading"))
 
         threading.Thread(target=self._download_model_thread, args=(model, action), daemon=True).start()
 
@@ -810,7 +1173,7 @@ class KimodoLauncher:
             env.pop("HTTPS_PROXY", None)
         env.pop("HF_HUB_OFFLINE", None)
 
-        self.root.after(0, lambda: self.progress_label.config(text=f"⏳ 正在{action}: {model['repo_id']}..."))
+        self.root.after(0, lambda: self.progress_label.config(text=T(f"prog_{action}ing", repo=model['repo_id'])))
 
         # 输出重定向到日志文件，避免大模型下载填满管道缓冲区
         log_file = PROJECT_DIR / "kimodo_log.txt"
@@ -842,20 +1205,20 @@ class KimodoLauncher:
         self.check_update_btn.config(state=tk.NORMAL)
 
         # 重新核对该行本地状态；若联网已开，再刷新远端版本
-        self._render_model_row(self.model_rows[model["repo_id"]])
+        self._safe_render_model_row(model["repo_id"])
         if self.net_reachable:
             token = read_hf_token()
             sha = fetch_remote_sha(model["repo_id"], token)
             self.remote_shas[model["repo_id"]] = sha
-            self._render_model_row(self.model_rows[model["repo_id"]])
+            self._safe_render_model_row(model["repo_id"])
 
         self._refresh_all_status()
-        messagebox.showinfo("完成", f"模型 {model['repo_id']} 处理完成！")
+        messagebox.showinfo(T("dlg_done_title"), T("dlg_model_done", repo=model["repo_id"]))
 
     # ---------- 一键安装缺失项 ----------
     def _install_missing(self):
         if self.is_installing:
-            messagebox.showinfo("提示", "正在安装中，请稍候...")
+            messagebox.showinfo(T("dlg_tip"), T("dlg_busy_install"))
             return
 
         missing = []
@@ -875,11 +1238,11 @@ class KimodoLauncher:
                 missing.append(("model", model))
 
         if not missing:
-            messagebox.showinfo("提示", "所有环境都已就绪！")
+            messagebox.showinfo(T("dlg_tip"), T("dlg_ready"))
             return
 
-        names = "\n".join([f"• {d['name']}" for t, d in missing])
-        if not messagebox.askyesno("确认安装", f"即将安装以下缺失项：\n\n{names}\n\n需要联网下载，可能需要较长时间。是否继续？"):
+        names = "\n".join([f"• {dep_name(d)}" for t, d in missing])
+        if not messagebox.askyesno(T("dlg_install_title"), T("dlg_install_body", names=names)):
             return
 
         self.is_installing = True
@@ -893,7 +1256,7 @@ class KimodoLauncher:
         total = len(missing)
         for i, (dep_type, dep) in enumerate(missing):
             self.root.after(0, lambda d=dep, idx=i: self.progress_label.config(
-                text=f"正在安装 ({idx+1}/{total}): {d['name']}"
+                text=T("prog_installing", i=idx + 1, n=total, name=dep_name(d))
             ))
 
             if dep_type == "python":
@@ -952,43 +1315,20 @@ class KimodoLauncher:
         self.refresh_btn.config(state=tk.NORMAL)
         self.progress_var.set(0)
         self._refresh_all_status()
-        messagebox.showinfo("完成", "安装完成！")
+        messagebox.showinfo(T("dlg_done_title"), T("dlg_install_done"))
 
     # ---------- 启动 / 停止 Kimodo ----------
     def _start_kimodo(self):
         if self.is_running:
-            messagebox.showinfo("提示", "Kimodo 已经在运行中！")
+            messagebox.showinfo(T("dlg_tip"), T("dlg_already_running"))
             return
 
-        # 切换界面语言（ui.py 和 config.py 一起切换）
-        demo_dir = PROJECT_DIR / "kimodo" / "kimodo" / "demo"
-        ui_py = demo_dir / "ui.py"
-        ui_en = demo_dir / "ui_en.py.bak"
-        ui_zh = demo_dir / "ui_zh.py.bak"
-        config_py = demo_dir / "config.py"
-        config_en = demo_dir / "config_en.py.bak"
-        config_zh = demo_dir / "config_zh.py.bak"
-
-        try:
-            import shutil
-            if self.chinese_var.get():
-                if ui_zh.exists():
-                    shutil.copy(ui_zh, ui_py)
-                if config_zh.exists():
-                    shutil.copy(config_zh, config_py)
-                self.progress_label.config(text="🌐 已切换为中文界面...")
-            else:
-                if ui_en.exists():
-                    shutil.copy(ui_en, ui_py)
-                if config_en.exists():
-                    shutil.copy(config_en, config_py)
-                self.progress_label.config(text="🌐 已切换为英文界面...")
-        except Exception as e:
-            print(f"切换界面语言失败: {e}")
+        # 界面语言由包根 lang.json 决定（启动器下拉框写入），demo 启动时自行加载
+        # 相应 ui_zh/ui_en/ui_ja/ui_ru，这里不再覆盖 ui.py / config.py
 
         self.start_btn.config(state=tk.DISABLED)
-        self.start_btn.config(text="⏳ 启动中...")
-        self.status_label.config(text="🟡 正在加载模型...", foreground="orange")
+        self.start_btn.config(text=T("btn_starting"))
+        self.status_label.config(text=T("status_loading"), foreground="orange")
 
         env = os.environ.copy()
         env["TEXT_ENCODER_DEVICE"] = "cpu"
@@ -1012,10 +1352,10 @@ class KimodoLauncher:
                 stderr=subprocess.STDOUT if log_handle else subprocess.DEVNULL,
             )
         except Exception as e:
-            messagebox.showerror("启动失败", f"启动失败：\n{e}")
+            messagebox.showerror(T("dlg_start_failed_title"), T("dlg_start_failed_body", err=e))
             self.start_btn.config(state=tk.NORMAL)
-            self.start_btn.config(text="▶️ 启动 Kimodo")
-            self.status_label.config(text="⚪ 未启动", foreground="gray")
+            self.start_btn.config(text=T("btn_start"))
+            self.status_label.config(text=T("status_idle"), foreground="gray")
             if log_handle:
                 log_handle.close()
             return
@@ -1023,7 +1363,7 @@ class KimodoLauncher:
         self.is_running = True
         self.stop_btn.config(state=tk.NORMAL)
         self.progress_bar.config(value=0)
-        self.progress_label.config(text="⏳ 正在加载模型，请等待 1-3 分钟...")
+        self.progress_label.config(text=T("prog_loading"))
 
         threading.Thread(target=self._monitor_server, daemon=True).start()
 
@@ -1060,33 +1400,33 @@ class KimodoLauncher:
             self.root.after(0, lambda: self._server_crashed(last_error))
 
     def _server_started(self):
-        self.status_label.config(text="🟢 运行中", foreground="green")
-        self.start_btn.config(text="✅ 运行中")
+        self.status_label.config(text=T("status_running"), foreground="green")
+        self.start_btn.config(text=T("btn_running"))
         self.progress_bar.config(value=100)
-        self.progress_label.config(text=f"✅ Kimodo 已启动，访问地址: {KIMODO_URL}")
+        self.progress_label.config(text=T("prog_started", url=KIMODO_URL))
 
         # 端口已通说明日志里已写入 Using device，此时确认实际计算设备
         self._poll_device_once()
 
-        if messagebox.askyesno("启动成功", f"Kimodo 已启动！\n\n访问地址: {KIMODO_URL}\n\n是否现在打开浏览器？"):
+        if messagebox.askyesno(T("dlg_started_title"), T("dlg_started_body", url=KIMODO_URL)):
             webbrowser.open(KIMODO_URL)
 
     def _server_crashed(self, error_msg=""):
         self.is_running = False
         self.start_btn.config(state=tk.NORMAL)
-        self.start_btn.config(text="▶️ 启动 Kimodo")
+        self.start_btn.config(text=T("btn_start"))
         self.stop_btn.config(state=tk.DISABLED)
-        self.status_label.config(text="🔴 启动失败", foreground="red")
+        self.status_label.config(text=T("status_failed"), foreground="red")
         self.progress_bar.config(value=0)
-        detail = f"\n\n错误信息: {error_msg}" if error_msg else ""
-        self.progress_label.config(text="❌ Kimodo 启动失败，服务器未就绪")
-        messagebox.showerror("启动失败", f"Kimodo 服务器未能正常启动！{detail}\n\n请检查后重试。")
+        detail = T("dlg_crash_err", err=error_msg) if error_msg else ""
+        self.progress_label.config(text=T("prog_failed"))
+        messagebox.showerror(T("dlg_start_failed_title"), T("dlg_crash_body", detail=detail))
 
     def _stop_kimodo(self):
         if not self.is_running:
             return
 
-        if messagebox.askyesno("确认停止", "确定要停止 Kimodo 服务器吗？\n（会关闭所有相关进程）"):
+        if messagebox.askyesno(T("dlg_stop_title"), T("dlg_stop_body")):
             try:
                 # 1) 入口 exe 名字唯一，按镜像名清理
                 subprocess.run(["taskkill", "/F", "/IM", "kimodo_demo.exe"], capture_output=True)
@@ -1110,10 +1450,10 @@ class KimodoLauncher:
             self.is_running = False
             self.server_process = None
             self.start_btn.config(state=tk.NORMAL)
-            self.start_btn.config(text="▶️ 启动 Kimodo")
+            self.start_btn.config(text=T("btn_start"))
             self.stop_btn.config(state=tk.DISABLED)
-            self.status_label.config(text="⚪ 已停止", foreground="gray")
-            self.progress_label.config(text="✅ 已停止 Kimodo 服务器（所有相关进程）")
+            self.status_label.config(text=T("status_stopped"), foreground="gray")
+            self.progress_label.config(text=T("prog_stopped"))
             self._refresh_all_status()
             self._poll_device_once()
 
@@ -1125,7 +1465,7 @@ class KimodoLauncher:
                 pass
             self._device_poll_job = None
         if self.is_running:
-            if messagebox.askyesno("确认退出", "Kimodo 正在运行中，确定要退出并停止服务器吗？"):
+            if messagebox.askyesno(T("dlg_quit_title"), T("dlg_quit_body")):
                 self._stop_kimodo()
                 self.root.destroy()
         else:
