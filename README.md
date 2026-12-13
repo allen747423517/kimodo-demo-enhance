@@ -4,6 +4,8 @@ Kimodo 本地演示界面（`kimodo/demo`）的社区增强补丁集。**不是*
 
 上游项目：[nv-tlabs/kimodo](https://github.com/nv-tlabs/kimodo) · 许可证：Apache-2.0
 
+简体中文 | [English](README_EN.md)
+
 ---
 
 ## 这个仓库解决什么问题
